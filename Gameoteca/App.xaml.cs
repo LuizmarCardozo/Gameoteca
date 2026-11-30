@@ -49,5 +49,12 @@ namespace Gameoteca
                 });
             });
         }
+
+        protected override void OnExit(ExitEventArgs e)
+        {
+            // Libera o controle (DirectInput é uma API nativa/COM) e para os timers ao fechar o app.
+            App.JoystickService?.Dispose();
+            base.OnExit(e);
+        }
     }
 }
