@@ -9,15 +9,17 @@ namespace Gameoteca.Services
 {
     public class JoystickService : IDisposable
     {
-        // Intervalos dos timers (em milissegundos).
-        // 20ms = leitura fluida enquanto você usa a Gameoteca; 150ms = "modo descanso" para poupar CPU.
-        private const int ActivePollMs = 20;
-        private const int IdlePollMs = 150;
+        // Intervalos dos timers (em milissegundos), definidos pelo PerformanceProfile:
+        // PC forte: 20ms com a Gameoteca em foco / 150ms em segundo plano ("modo descanso").
+        // Modo econômico: 33ms / 300ms, o que corta quase pela metade o trabalho de CPU do controle.
+        // São propriedades (e não constantes) para a troca do Modo econômico valer sem reiniciar o app.
+        private static int ActivePollMs => PerformanceProfile.ActivePollMs;
+        private static int IdlePollMs => PerformanceProfile.IdlePollMs;
 
         // De quanto em quanto tempo procuramos um controle quando nenhum está conectado.
-        // 2s é rápido o bastante para o usuário nem perceber e barato o bastante para não pesar
-        // (enumerar dispositivos do DirectInput é mais caro do que ler o estado de um já aberto).
-        private const int ReconnectCheckMs = 2000;
+        // 2s (4s no modo econômico) é rápido o bastante para o usuário nem perceber e barato o bastante
+        // para não pesar (enumerar dispositivos do DirectInput é mais caro do que ler um já aberto).
+        private static int ReconnectCheckMs => PerformanceProfile.ReconnectCheckMs;
 
         private readonly DirectInput _directInput;
         private Joystick? _joystick;
@@ -168,6 +170,10 @@ namespace Gameoteca.Services
 
         private void OnReconnectTick(object? sender, EventArgs e)
         {
+            // Acompanha a troca do Modo econômico sem precisar reiniciar o app.
+            if ((int)_reconnectTimer.Interval.TotalMilliseconds != ReconnectCheckMs)
+                _reconnectTimer.Interval = TimeSpan.FromMilliseconds(ReconnectCheckMs);
+
             if (_joystick == null)
                 TryConnect();
         }

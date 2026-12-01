@@ -66,6 +66,15 @@ namespace Gameoteca.ViewModels
         // Propriedade para inicialização com o Windows
         [ObservableProperty] private bool _runOnStartup;
 
+        // Modo econômico (sombras desligadas, menos CPU/RAM). Já nasce ligado sozinho em PCs fracos;
+        // o usuário pode trocar quando quiser e a escolha fica salva.
+        [ObservableProperty] private bool _economyMode;
+
+        partial void OnEconomyModeChanged(bool value)
+        {
+            PerformanceProfile.SetEconomy(value);
+        }
+
         public static bool IsContextMenuOpen { get; set; } = false;
 
         public event EventHandler? OpenContextMenuRequested;
@@ -78,6 +87,10 @@ namespace Gameoteca.ViewModels
         public MainViewModel(JoystickService joystickService)
         {
             _joystickService = joystickService;
+
+            // Atribui o CAMPO (e não a propriedade) para refletir o estado atual sem disparar
+            // OnEconomyModeChanged, que regravaria a preferência à toa.
+            _economyMode = PerformanceProfile.IsEconomy;
 
             _joystickService.ButtonPressed += OnJoystickButtonPressed;
             _joystickService.AxisChanged += OnJoystickAxisChanged;
@@ -164,11 +177,11 @@ namespace Gameoteca.ViewModels
         }
 
         // ✅ MÉTODO DE OTIMIZAÇÃO DE MEMÓRIA
+        // Centralizado no PerformanceProfile: faz a mesma coleta de lixo de sempre e, no Modo econômico,
+        // também devolve ao Windows a memória que o app não está usando (importante em PCs de 2 GB).
         private void ReduceMemoryUsage()
         {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            GC.Collect();
+            PerformanceProfile.TrimMemory();
         }
 
         public IEnumerable<PlatformOption> AvailablePlatforms
@@ -473,7 +486,27 @@ namespace Gameoteca.ViewModels
         {
             var target = map ?? SelectedMapping;
             if (target == null || !Directory.Exists(target.FolderPath)) return;
-            var found = _scanner.Scan(target).ToList();
+
+            // Varrer pastas (principalmente em HD lento, com milhares de arquivos) pode levar vários
+            // segundos. Antes isso rodava na thread da interface e a janela congelava ("não respondendo").
+            // Agora roda em segundo plano (Task.Run); a interface continua fluida.
+            // Tiramos uma "foto" dos dados do mapeamento ANTES, na thread da UI, porque as coleções
+            // observáveis não são seguras para ler de outra thread enquanto a tela pode alterá-las.
+            var folderPath = target.FolderPath;
+            var extensions = target.Extensions.ToList();
+            var mappingPlatform = target.Plataform;
+            var mappingEmulatorId = target.EmulatorId;
+
+            List<GameItem> found;
+            try
+            {
+                found = await Task.Run(() => _scanner.Scan(folderPath, extensions, mappingPlatform, mappingEmulatorId).ToList());
+            }
+            catch (Exception ex)
+            {
+                _dialogs.ShowError($"Erro ao procurar jogos na pasta:\n{ex.Message}", "Erro");
+                return;
+            }
             var existing = Games.Select(g => g.FilePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var emu = Emulators.FirstOrDefault(e => e.Id == target.EmulatorId);
             var platName = emu?.Name ?? "PC";

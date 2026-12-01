@@ -6,6 +6,17 @@
         <!-- BindingProxy -->
         <local:BindingProxy x:Key="Proxy" Data="{Binding}" />
 
+        <!-- Converte o caminho da capa em imagem reduzida (poupa MUITA memória; ver CoverImageConverter.cs) -->
+        <local:CoverImageConverter x:Key="CoverConverter" />
+
+        <!-- EFEITOS DE SOMBRA/BRILHO
+             Ficam aqui (e não dentro de cada card) por dois motivos:
+             1) UMA instância compartilhada por todos os cards, em vez de uma por card (menos memória).
+             2) O "Modo econômico" consegue desligar tudo de uma vez trocando o valor destas chaves
+                (os controles usam {DynamicResource}, então se atualizam sozinhos). -->
+        <DropShadowEffect x:Key="CardShadowEffect" Color="Black" BlurRadius="10" Opacity="0.4" ShadowDepth="4"/>
+        <DropShadowEffect x:Key="FocusGlowEffect" Color="#FFFFFF" BlurRadius="12" Opacity="0.6" ShadowDepth="0"/>
+
         <!-- Gradiente primário -->
         <LinearGradientBrush x:Key="PrimaryGradient" StartPoint="0,0" EndPoint="1,1">
             <GradientStop Color="#A855F7" Offset="0"/>

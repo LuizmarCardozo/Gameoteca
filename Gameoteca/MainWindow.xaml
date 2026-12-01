@@ -143,11 +143,7 @@
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="#FFFFFF"/>
                                 <Setter TargetName="Bd" Property="BorderThickness" Value="2"/>
-                                <Setter TargetName="Bd" Property="Effect">
-                                    <Setter.Value>
-                                        <DropShadowEffect Color="#FFFFFF" BlurRadius="12" Opacity="0.6" ShadowDepth="0"/>
-                                    </Setter.Value>
-                                </Setter>
+                                <Setter TargetName="Bd" Property="Effect" Value="{DynamicResource FocusGlowEffect}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -230,11 +226,7 @@
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="#FFFFFF"/>
                                 <Setter TargetName="Bd" Property="BorderThickness" Value="2"/>
-                                <Setter TargetName="Bd" Property="Effect">
-                                    <Setter.Value>
-                                        <DropShadowEffect Color="#FFFFFF" BlurRadius="12" Opacity="0.6" ShadowDepth="0"/>
-                                    </Setter.Value>
-                                </Setter>
+                                <Setter TargetName="Bd" Property="Effect" Value="{DynamicResource FocusGlowEffect}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -393,6 +385,11 @@
                               IsChecked="{Binding RunOnStartup, Mode=TwoWay}"
                               ToolTip="Abre a Gameoteca automaticamente ao ligar o PC"
                               Focusable="False"/>
+                    <CheckBox Content="Modo econômico"
+                              Style="{StaticResource DarkCheckBox}"
+                              IsChecked="{Binding EconomyMode, Mode=TwoWay}"
+                              ToolTip="Desliga sombras e reduz o uso de CPU e memória. Já vem ligado sozinho em PCs mais fracos."
+                              Focusable="False"/>
                     <Button x:Name="BtnMap" Content="🎮 Configurar Controle" 
                             Command="{Binding OpenControllerMappingCommand}"
                             Style="{StaticResource PrimaryButton}"
@@ -455,10 +452,8 @@
 
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Width="160" Height="240" CornerRadius="12" Margin="8" Background="#1A0B34" BorderBrush="#4B2A86" BorderThickness="1">
-                                        <Border.Effect>
-                                            <DropShadowEffect Color="Black" BlurRadius="10" Opacity="0.4" ShadowDepth="4"/>
-                                        </Border.Effect>
+                                    <Border Width="160" Height="240" CornerRadius="12" Margin="8" Background="#1A0B34" BorderBrush="#4B2A86" BorderThickness="1"
+                                            Effect="{DynamicResource CardShadowEffect}">
                                         <Grid>
                                             <Grid.RowDefinitions>
                                                 <RowDefinition Height="*"/>
@@ -469,7 +464,7 @@
                                                 <Grid>
                                                     <Rectangle Fill="{StaticResource PrimaryGradient}" Opacity="0.3"/>
                                                     <TextBlock Text="🎮" FontSize="40" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#4B2A86" Opacity="0.5"/>
-                                                    <Image Source="{Binding ImagePath}" Stretch="UniformToFill"/>
+                                                    <Image Source="{Binding ImagePath, Converter={StaticResource CoverConverter}}" Stretch="UniformToFill"/>
 
                                                     <Border VerticalAlignment="Top" HorizontalAlignment="Right" Margin="8" 
                                                             Background="#CC000000" CornerRadius="4" Padding="6,2">
@@ -557,7 +552,7 @@
                                                 <Grid>
                                                     <Rectangle Fill="{StaticResource PrimaryGradient}" Opacity="0.3"/>
                                                     <TextBlock Text="⚙️" FontSize="40" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#C084FC" Opacity="0.5"/>
-                                                    <Image Source="{Binding ImagePath}" Stretch="UniformToFill"/>
+                                                    <Image Source="{Binding ImagePath, Converter={StaticResource CoverConverter}}" Stretch="UniformToFill"/>
                                                 </Grid>
                                             </Border>
                                             <Border Grid.Row="1" Background="#231045" CornerRadius="0,0,11,11" Padding="10">

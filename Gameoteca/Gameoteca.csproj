@@ -9,6 +9,26 @@
 		<ApplicationIcon>Assets\APP.ico</ApplicationIcon>
 	</PropertyGroup>
 
+	<!-- AJUSTES DE EXECUCAO PARA PCs COM POUCA RAM / CPU FRACA (valem tambem no PC forte, sem prejuizo) -->
+	<PropertyGroup>
+		<!-- GC concorrente cria uma thread extra de coleta em segundo plano e usa mais memoria.
+		     Desligado: menos RAM e menos disputa de CPU num processador de 2 nucleos. -->
+		<ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+		<!-- GC de servidor e para servidores com muita RAM; num app desktop so desperdica memoria. -->
+		<ServerGarbageCollector>false</ServerGarbageCollector>
+		<!-- PGO dinamico instrumenta o codigo nos primeiros segundos (custo de CPU) para otimizar depois.
+		     Num app de menus nao compensa; desligar acelera o inicio em CPU fraca. -->
+		<TieredPGO>false</TieredPGO>
+		<!-- Copia apenas os idiomas necessarios (menos arquivos e menos espaco na distribuicao). -->
+		<SatelliteResourceLanguages>pt-BR;en</SatelliteResourceLanguages>
+	</PropertyGroup>
+
+	<PropertyGroup Condition="'$(Configuration)' == 'Release'">
+		<!-- Sem simbolos de depuracao na versao final: pasta de distribuicao menor. -->
+		<DebugType>none</DebugType>
+		<DebugSymbols>false</DebugSymbols>
+	</PropertyGroup>
+
 	<ItemGroup>
 		<Content Include="Assets\APP.ico" />
 	</ItemGroup>
