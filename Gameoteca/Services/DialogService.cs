@@ -44,6 +44,13 @@ namespace Gameoteca.Services
             return null;
         }
 
+        // Abre a janela de busca de capas na internet. Devolve a capa escolhida (ou null se cancelou).
+        public CoverCandidate? PickOnlineCover(string gameTitle)
+        {
+            var window = new CoverSearchWindow(gameTitle);
+            return window.ShowDialog() == true ? window.SelectedCover : null;
+        }
+
         // ✅ Substituído: Chama a SUA tela ConfirmWindow (Dark Mode) para Reset
         public bool AskConfirmation(string title, string message)
         {

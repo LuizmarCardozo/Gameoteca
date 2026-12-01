@@ -512,7 +512,8 @@
                                                 
                                                 <MenuItem Header="Definir como PC" Command="{Binding Source={StaticResource Proxy}, Path=Data.ClearGameEmulatorCommand}" />
                                                 <Separator/>
-                                                <MenuItem Header="Alterar Capa" Command="{Binding Source={StaticResource Proxy}, Path=Data.ChangeGameImageCommand}" CommandParameter="{Binding}"/>
+                                                <MenuItem Header="Buscar Capa na Internet" Command="{Binding Source={StaticResource Proxy}, Path=Data.SearchGameCoverCommand}" CommandParameter="{Binding}"/>
+                                                <MenuItem Header="Alterar Capa (do PC)" Command="{Binding Source={StaticResource Proxy}, Path=Data.ChangeGameImageCommand}" CommandParameter="{Binding}"/>
                                                 <MenuItem Header="Renomear" Command="{Binding Source={StaticResource Proxy}, Path=Data.RenameGameCommand}" CommandParameter="{Binding}"/>
                                                 <MenuItem Header="Excluir" Foreground="#FF7AB6" Command="{Binding Source={StaticResource Proxy}, Path=Data.RemoveGameCommand}" CommandParameter="{Binding}"/>
                                             </ContextMenu>

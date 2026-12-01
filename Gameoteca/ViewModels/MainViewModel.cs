@@ -386,7 +386,12 @@ namespace Gameoteca.ViewModels
         private async Task RemoveGame(GameItem? item)
         {
             var t = item ?? SelectedGame;
-            if (t != null) Games.Remove(t);
+            if (t != null)
+            {
+                Games.Remove(t);
+                // Apaga a capa que o app baixou para este jogo (não mexe em imagens que VOCÊ escolheu do PC).
+                CoverSearchService.DeleteCoverFiles(t.Id);
+            }
             await PersistAsync();
         }
 
@@ -603,6 +608,30 @@ namespace Gameoteca.ViewModels
             }
         }
 
+        // Busca a capa do jogo na internet (Steam/Wikipédia/link) e aplica a que o usuário escolher.
+        [RelayCommand]
+        private async Task SearchGameCover(GameItem? item)
+        {
+            var t = item ?? SelectedGame;
+            if (t == null) return;
+
+            var cover = _dialogs.PickOnlineCover(t.Title);
+            if (cover == null) return; // cancelou
+
+            try
+            {
+                // Gravar em disco vai para segundo plano (Task.Run) para não prender a interface,
+                // principalmente em HD lento. Só atualizamos o ImagePath de volta na thread da UI.
+                var path = await Task.Run(() => CoverSearchService.SaveCover(t.Id, cover.Bytes, cover.Extension));
+                t.ImagePath = path;
+                await PersistAsync();
+            }
+            catch (Exception ex)
+            {
+                _dialogs.ShowError($"Não foi possível salvar a capa:\n{ex.Message}", "Erro");
+            }
+        }
+
         [RelayCommand]
         private async Task ChangeGameImage(GameItem? item)
         {
@@ -627,6 +656,7 @@ namespace Gameoteca.ViewModels
                 Mappings.Clear();
                 Emulators.Clear();
                 await _storage.ResetAsync();
+                CoverSearchService.DeleteAllCovers(); // reset de verdade: não deixa capas baixadas para trás
                 _dialogs.ShowMessage("Configurações resetadas com sucesso!", "Reset Concluído");
             }
             catch (Exception ex)
