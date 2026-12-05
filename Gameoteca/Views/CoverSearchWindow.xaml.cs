@@ -33,6 +33,7 @@ namespace Gameoteca.Views
 
             // Já começa com o nome "limpo" (sem "(USA)", "[!]"...); o usuário pode editar antes de buscar.
             TxtQuery.Text = CoverSearchService.CleanTitle(gameTitle);
+            TxtApiKey.Text = ApiKeyStore.SteamGridDbKey ?? "";
             LstCovers.ItemsSource = _results;
 
             // Busca automática assim que a janela aparece: o caso comum é "só quero ver as capas deste jogo".
@@ -67,7 +68,7 @@ namespace Gameoteca.Views
 
             try
             {
-                var result = await CoverSearchService.SearchAsync(query, cts.Token);
+                var result = await CoverSearchService.SearchAsync(query, ApiKeyStore.SteamGridDbKey, cts.Token);
 
                 // Se, enquanto esperávamos, o usuário iniciou OUTRA busca, esta resposta é velha: descarta.
                 if (cts.IsCancellationRequested) return;
@@ -98,8 +99,12 @@ namespace Gameoteca.Views
                 }
                 else
                 {
-                    LblStatus.Text = "Nenhuma capa encontrada automaticamente (alguns jogos, principalmente antigos, não estão nessas fontes). " +
-                                     "Use \"Abrir busca no navegador\", copie a imagem e clique em \"Colar imagem copiada\".";
+                    // Sem a chave do SteamGridDB só temos Steam e Wikipédia, que não cobrem jogos antigos/de console.
+                    var tip = ApiKeyStore.SteamGridDbKey == null
+                        ? "Dica: ative a \"Fonte extra: SteamGridDB\" (grátis), que cobre quase todos os jogos. "
+                        : "";
+                    LblStatus.Text = "Nenhuma capa encontrada automaticamente. " + tip +
+                                     "Ou use \"Abrir busca no navegador\", copie a imagem e clique em \"Colar imagem copiada\".";
                 }
             }
             catch (OperationCanceledException)
@@ -328,6 +333,40 @@ namespace Gameoteca.Views
                 {
                     UseShellExecute = true // necessário no .NET moderno para abrir a URL no navegador padrão
                 });
+            }
+            catch (Exception ex)
+            {
+                LblStatus.Text = $"Não consegui abrir o navegador: {ex.Message}";
+            }
+        }
+
+        // -------------------- Fonte extra: SteamGridDB --------------------
+
+        private void ToggleExtra_Click(object sender, RoutedEventArgs e)
+        {
+            PanelExtra.Visibility = PanelExtra.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private async void SaveKey_Click(object sender, RoutedEventArgs e)
+        {
+            var key = TxtApiKey.Text.Trim();
+
+            if (!ApiKeyStore.SaveSteamGridDbKey(key))
+            {
+                LblStatus.Text = "Não consegui salvar a chave. Tente de novo.";
+                return;
+            }
+
+            // Já refaz a busca para você ver o efeito da chave na hora.
+            LblStatus.Text = key.Length == 0 ? "Chave removida." : "Chave salva! Buscando de novo...";
+            await RunSearchAsync();
+        }
+
+        private void GetKey_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo("https://www.steamgriddb.com/profile/preferences/api") { UseShellExecute = true });
             }
             catch (Exception ex)
             {

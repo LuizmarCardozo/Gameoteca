@@ -23,45 +23,76 @@ namespace Gameoteca
 
         private DispatcherTimer? _trimTimer;
 
+        /// <summary>
+        /// Argumento que o Windows passa ao nos abrir no início da sessão (é o que "Iniciar com o Windows"
+        /// registra). Serve para o app saber que NÃO foi o usuário quem o abriu.
+        /// </summary>
+        public const string StartupArgument = "--startup";
+
         protected override async void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
+
+            // Foi o Windows que abriu o app ao ligar o PC? Nesse caso a splash de 3s é puro atraso: ninguém
+            // está olhando para o app, e o Windows já está ocupado ligando. Pulamos a splash e abrimos o
+            // mais rápido possível. Aberto manualmente (duplo clique), a splash continua como sempre foi.
+            bool launchedByWindows = e.Args.Any(a => string.Equals(a, StartupArgument, StringComparison.OrdinalIgnoreCase));
 
             // 1) Detecta se o PC é forte ou fraco e aplica o perfil ANTES de criar qualquer janela
             //    (assim os cards já nascem sem sombra no modo econômico, em vez de criar e depois remover).
             PerformanceProfile.Initialize();
 
-            // 2) Exibe a splash screen (sem fechamento automático).
+            // 2) Exibe a splash screen (sem fechamento automático), exceto quando aberto pelo Windows.
             //    A SplashScreen do WPF é uma janela NATIVA com thread própria: continua visível e com o
             //    fade funcionando mesmo enquanto a thread da interface está ocupada trabalhando.
-            var splash = new SplashScreen("Assets/SPLASH.jpg");
-            splash.Show(false);
+            SplashScreen? splash = null;
+            Task minimumSplashTime = Task.CompletedTask;
+            if (!launchedByWindows)
+            {
+                splash = new SplashScreen("Assets/SPLASH.jpg");
+                splash.Show(false);
 
-            // Começa a contar o tempo mínimo da splash agora, em paralelo ao trabalho abaixo.
-            var minimumSplashTime = Task.Delay(SplashMinimumMs);
+                // Começa a contar o tempo mínimo da splash agora, em paralelo ao trabalho abaixo.
+                minimumSplashTime = Task.Delay(SplashMinimumMs);
+            }
 
-            // 3) Constrói a janela principal ENQUANTO a splash está na tela, sem exibi-la ainda.
-            //    Ler e montar o XAML da janela (que é grande) é a parte mais lenta da abertura em CPU fraca.
-            //    Antes isso só começava DEPOIS da splash sumir, deixando um "buraco" sem nada na tela.
-            //    Agora o trabalho acontece "escondido" atrás da splash, e o tempo de espera é aproveitado.
+            // 3) Todo o trabalho pesado acontece AGORA, "escondido", enquanto a splash está na tela
+            //    (ou o mais cedo possível quando não há splash):
+            //    - monta a janela principal (ler o XAML grande é a parte mais lenta em CPU fraca);
+            //    - cria o ViewModel, que já começa a carregar a biblioteca do disco em segundo plano.
+            //    Antes, o ViewModel só nascia DEPOIS da splash sumir, e o carregamento da biblioteca
+            //    somava-se ao tempo de espera em vez de acontecer junto com ele.
             var mainWindow = new MainWindow();
 
-            // 4) Espera completar o tempo mínimo da splash e inicia o fade-out.
-            await minimumSplashTime;
-            splash.Close(TimeSpan.FromSeconds(SplashFadeMs / 1000.0));
+            var joystick = new JoystickService(); // barato: o DirectInput só é criado em Start()
+            JoystickService = joystick;
 
-            // Aguarda o fade terminar completamente antes de mostrar a janela (evita sobreposição).
-            await Task.Delay(SplashFadeMs);
+            var viewModel = new MainViewModel(joystick);
+            mainWindow.DataContext = viewModel;
 
-            // 5) Criar o serviço de joystick e o ViewModel, e ligá-los à janela já pronta.
-            JoystickService = new JoystickService();
-            mainWindow.DataContext = new MainViewModel(JoystickService);
+            // 4) Se há splash: espera completar o tempo mínimo e faz o fade-out.
+            if (splash != null)
+            {
+                await minimumSplashTime;
+                splash.Close(TimeSpan.FromSeconds(SplashFadeMs / 1000.0));
 
-            // 6) Exibir a janela.
+                // Aguarda o fade terminar completamente antes de mostrar a janela (evita sobreposição).
+                await Task.Delay(SplashFadeMs);
+            }
+
+            // 5) Exibir a janela.
             mainWindow.Show();
 
-            // 7) Iniciar o monitoramento do joystick (precisa ser após a janela ser mostrada para o DispatcherTimer funcionar corretamente)
-            JoystickService.Start();
+            // 6) Iniciar o monitoramento do joystick só quando a interface estiver ociosa (ApplicationIdle),
+            //    ou seja, DEPOIS de a janela já ter sido desenhada: assim o usuário vê o app primeiro e a
+            //    inicialização do DirectInput não atrasa a primeira imagem na tela.
+            //    (Precisa ser após Show para o DispatcherTimer do serviço funcionar corretamente.)
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => App.JoystickService?.Start()));
+
+            // 7) Quando a biblioteca terminar de carregar, mostra o aviso de recuperação (se houver).
+            //    Só agora, com a janela visível: antes ele aparecia por cima da splash.
+            await viewModel.InitTask;
+            viewModel.ShowStartupWarningIfAny();
         }
 
         // Disparado quando TODAS as janelas do app perdem o foco (ex.: você abriu um jogo).

@@ -390,6 +390,11 @@
                               IsChecked="{Binding EconomyMode, Mode=TwoWay}"
                               ToolTip="Desliga sombras e reduz o uso de CPU e memória. Já vem ligado sozinho em PCs mais fracos."
                               Focusable="False"/>
+                    <Button x:Name="BtnFullScreen" Content="⛶" FontSize="16"
+                            Padding="12,6" Margin="0,0,10,0"
+                            ToolTip="Tela cheia (F11)"
+                            Click="ToggleFullScreen_Click"
+                            PreviewKeyDown="HeaderButton_PreviewKeyDown"/>
                     <Button x:Name="BtnMap" Content="🎮 Configurar Controle" 
                             Command="{Binding OpenControllerMappingCommand}"
                             Style="{StaticResource PrimaryButton}"
@@ -464,7 +469,7 @@
                                                 <Grid>
                                                     <Rectangle Fill="{StaticResource PrimaryGradient}" Opacity="0.3"/>
                                                     <TextBlock Text="🎮" FontSize="40" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#4B2A86" Opacity="0.5"/>
-                                                    <Image Source="{Binding ImagePath, Converter={StaticResource CoverConverter}}" Stretch="UniformToFill"/>
+                                                    <Image Source="{Binding CoverImage, IsAsync=True}" Stretch="UniformToFill"/>
 
                                                     <Border VerticalAlignment="Top" HorizontalAlignment="Right" Margin="8" 
                                                             Background="#CC000000" CornerRadius="4" Padding="6,2">

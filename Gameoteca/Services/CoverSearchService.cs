@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -47,9 +48,14 @@ namespace Gameoteca.Services
     }
 
     /// <summary>
-    /// Busca capas de jogos na internet usando fontes públicas que NÃO exigem chave de API:
+    /// Busca capas de jogos na internet. Fontes:
+    ///  - SteamGridDB (OPCIONAL, precisa de uma chave gratuita do próprio usuário): banco de capas feito
+    ///    pela comunidade, com capas verticais 600x900 de jogos de PC, consoles, antigos e fora da Steam.
+    ///    É a melhor fonte; as duas abaixo funcionam sem chave.
     ///  - Loja da Steam: ótima para jogos de PC; entrega capa vertical 600x900, o formato do card.
     ///  - Wikipédia: a imagem principal do artigo de um jogo costuma ser a capa da caixa; cobre consoles.
+    /// Pinterest NÃO é usado: a API dele exige app aprovado + login OAuth e restringe a busca de pins;
+    /// raspar o site é proibido pelos termos.
     /// Por que não "pegar a 1ª imagem do Google"? O Google não oferece API gratuita para isso e raspar a
     /// página dele quebra toda hora (e viola os termos de uso). Para os casos em que estas fontes não
     /// têm o jogo, a janela permite colar uma imagem copiada do navegador ou o link dela.
@@ -111,15 +117,24 @@ namespace Gameoteca.Services
             return cleaned.Length > 0 ? cleaned : (title ?? "").Trim();
         }
 
-        public static async Task<CoverSearchResult> SearchAsync(string title, CancellationToken ct)
+        public static async Task<CoverSearchResult> SearchAsync(string title, string? steamGridDbKey, CancellationToken ct)
         {
-            // As duas fontes são consultadas AO MESMO TEMPO (paralelo): o tempo total é o da mais lenta,
-            // e não a soma das duas.
-            var outcomes = await Task.WhenAll(
-                RunSourceAsync("Steam", o => SearchSteamAsync(title, o, ct), ct),
-                RunSourceAsync("Wikipédia", o => SearchWikipediaAsync(title, o, ct), ct));
-
             var result = new CoverSearchResult();
+            var sources = new List<Task<SourceOutcome>>();
+
+            // O SteamGridDB vem PRIMEIRO na lista (melhores capas) e só participa se houver chave.
+            if (!string.IsNullOrWhiteSpace(steamGridDbKey))
+                sources.Add(RunSourceAsync("SteamGridDB", o => SearchSteamGridDbAsync(title, steamGridDbKey!, o, ct), ct));
+            else
+                result.Notes.Add("SteamGridDB: desativado (sem chave; veja \"Fonte extra\" abaixo)");
+
+            sources.Add(RunSourceAsync("Steam", o => SearchSteamAsync(title, o, ct), ct));
+            sources.Add(RunSourceAsync("Wikipédia", o => SearchWikipediaAsync(title, o, ct), ct));
+
+            // Todas as fontes são consultadas AO MESMO TEMPO (paralelo): o tempo total é o da mais lenta,
+            // e não a soma delas.
+            var outcomes = await Task.WhenAll(sources);
+
             foreach (var outcome in outcomes)
             {
                 result.Candidates.AddRange(outcome.Items);
@@ -159,6 +174,76 @@ namespace Gameoteca.Services
 
             var message = ex.InnerException?.Message ?? ex.Message;
             return message.Length > 110 ? message[..110] + "..." : message;
+        }
+
+        private static async Task SearchSteamGridDbAsync(string title, string apiKey, SourceOutcome outcome, CancellationToken ct)
+        {
+            // Passo 1: descobrir quais jogos do catálogo combinam com o nome digitado.
+            var searchUrl = $"https://www.steamgriddb.com/api/v2/search/autocomplete/{Uri.EscapeDataString(title)}";
+            using var searchJson = await GetJsonAsync(searchUrl, ct, apiKey);
+
+            var games = new List<(int Id, string Name)>();
+            if (searchJson.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in data.EnumerateArray())
+                {
+                    if (games.Count >= 3) break; // os 3 primeiros bastam (o mais provável vem primeiro)
+                    if (!item.TryGetProperty("id", out var idProp) || !idProp.TryGetInt32(out int id)) continue;
+
+                    string name = item.TryGetProperty("name", out var nameProp) ? nameProp.GetString() ?? "" : "";
+                    games.Add((id, name));
+                }
+            }
+
+            if (games.Count == 0)
+            {
+                outcome.Detail = "jogo não encontrado no catálogo";
+                return;
+            }
+
+            // Passo 2: para cada jogo, pegar as capas VERTICAIS (grids 600x900 e parecidos), só JPG/PNG
+            // (o WPF não lê WebP em todo Windows), sem animadas e sem conteúdo adulto/humor.
+            var gridLists = await Task.WhenAll(games.Select(g => GetSteamGridDbGridsAsync(g.Id, g.Name, apiKey, ct)));
+            var grids = gridLists.SelectMany(list => list).Take(9).ToList();
+
+            // Passo 3: baixar todas em paralelo.
+            var downloads = await Task.WhenAll(grids.Select(async grid =>
+            {
+                var image = await TryDownloadImageAsync(grid.Url, ct, outcome);
+                return image == null ? null : new CoverCandidate
+                {
+                    Source = "SteamGridDB",
+                    Label = grid.Label,
+                    Bytes = image.Value.Bytes,
+                    Extension = image.Value.Extension
+                };
+            }));
+            outcome.Items.AddRange(downloads.Where(c => c != null).Select(c => c!));
+
+            outcome.Detail = $"{games.Count} jogo(s), {grids.Count} capa(s) listada(s), {outcome.Items.Count} baixada(s)";
+            if (outcome.Items.Count == 0 && outcome.DownloadError != null)
+                outcome.Detail += $" (download: {outcome.DownloadError})";
+        }
+
+        private static async Task<List<(string Url, string Label)>> GetSteamGridDbGridsAsync(int gameId, string gameName, string apiKey, CancellationToken ct)
+        {
+            var url = $"https://www.steamgriddb.com/api/v2/grids/game/{gameId}" +
+                      "?dimensions=600x900,342x482,660x930&types=static&mimes=image/png,image/jpeg&nsfw=false&humor=false";
+            using var json = await GetJsonAsync(url, ct, apiKey);
+
+            var grids = new List<(string Url, string Label)>();
+            if (json.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var grid in data.EnumerateArray())
+                {
+                    if (grids.Count >= 3) break; // até 3 capas por jogo (a API já devolve as mais bem avaliadas primeiro)
+                    var gridUrl = grid.TryGetProperty("url", out var u) ? u.GetString() : null;
+                    if (string.IsNullOrEmpty(gridUrl)) continue;
+
+                    grids.Add((gridUrl, gameName));
+                }
+            }
+            return grids;
         }
 
         private static async Task SearchSteamAsync(string title, SourceOutcome outcome, CancellationToken ct)
@@ -309,9 +394,19 @@ namespace Gameoteca.Services
         // ------------------------------------------------------------------
         private readonly record struct DownloadedImage(byte[] Bytes, string Extension);
 
-        private static async Task<JsonDocument> GetJsonAsync(string url, CancellationToken ct)
+        private static async Task<JsonDocument> GetJsonAsync(string url, CancellationToken ct, string? bearerToken = null)
         {
-            using var response = await Http.GetAsync(url, ct);
+            // HttpRequestMessage (em vez de GetAsync direto) porque a chave vai num cabeçalho SÓ desta requisição:
+            // se fosse nos cabeçalhos padrão do HttpClient, seria enviada também para a Steam e a Wikipédia.
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            if (bearerToken != null)
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken);
+
+            using var response = await Http.SendAsync(request, ct);
+
+            if (bearerToken != null && (int)response.StatusCode is 401 or 403)
+                throw new HttpRequestException($"chave recusada (HTTP {(int)response.StatusCode}); confira se copiou a chave inteira");
+
             response.EnsureSuccessStatusCode();
             await using var stream = await response.Content.ReadAsStreamAsync(ct);
             return await JsonDocument.ParseAsync(stream, cancellationToken: ct);

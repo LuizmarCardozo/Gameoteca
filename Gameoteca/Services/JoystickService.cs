@@ -21,7 +21,7 @@ namespace Gameoteca.Services
         // para não pesar (enumerar dispositivos do DirectInput é mais caro do que ler um já aberto).
         private static int ReconnectCheckMs => PerformanceProfile.ReconnectCheckMs;
 
-        private readonly DirectInput _directInput;
+        private DirectInput? _directInput; // criado só quando necessário (ver TryConnect)
         private Joystick? _joystick;
 
         // Dois DispatcherTimers: um lê o controle (só roda enquanto há controle conectado)
@@ -76,7 +76,9 @@ namespace Gameoteca.Services
 
         public JoystickService()
         {
-            _directInput = new DirectInput();
+            // O DirectInput NÃO é criado aqui de propósito: iniciar essa API nativa (COM) custa algumas
+            // dezenas de milissegundos e atrasaria a abertura da janela. Ele nasce em TryConnect, que o App
+            // chama só depois que a janela já apareceu.
 
             _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ActivePollMs) };
             _pollTimer.Tick += PollJoystick;
@@ -113,6 +115,8 @@ namespace Gameoteca.Services
 
             try
             {
+                _directInput ??= new DirectInput();
+
                 var deviceInstance = _directInput
                     .GetDevices(DeviceClass.GameControl, DeviceEnumerationFlags.AttachedOnly)
                     .FirstOrDefault();
@@ -266,7 +270,7 @@ namespace Gameoteca.Services
             Stop();
             _pollTimer.Tick -= PollJoystick;
             _reconnectTimer.Tick -= OnReconnectTick;
-            _directInput.Dispose();
+            _directInput?.Dispose();
         }
     }
 

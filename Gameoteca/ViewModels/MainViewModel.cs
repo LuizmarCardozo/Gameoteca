@@ -99,17 +99,47 @@ namespace Gameoteca.ViewModels
             Emulators.CollectionChanged += (s, e) => OnPropertyChanged(nameof(AvailablePlatforms));
 
             CheckStartupState();
-            _ = InitAsync();
+            InitTask = InitAsync();
+        }
+
+        /// <summary>
+        /// Termina quando a biblioteca acabou de carregar. O App usa isso para mostrar avisos de
+        /// recuperação DEPOIS de a janela aparecer (e não por cima da splash).
+        /// </summary>
+        public Task InitTask { get; }
+
+        /// <summary>Aviso a exibir ao usuário se a biblioteca precisou ser recuperada de um backup.</summary>
+        public string? StartupWarning { get; private set; }
+
+        public void ShowStartupWarningIfAny()
+        {
+            if (StartupWarning == null) return;
+            _dialogs.ShowError(StartupWarning, "Biblioteca");
+            StartupWarning = null;
         }
 
         private void CheckStartupState()
         {
             try
             {
-                using RegistryKey? key = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", false);
+                // Aberta com permissão de escrita porque, se o registro estiver no formato antigo,
+                // atualizamos logo abaixo.
+                using RegistryKey? key = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", true);
                 if (key != null)
                 {
-                    _runOnStartup = key.GetValue("Gameoteca") != null;
+                    var current = key.GetValue("Gameoteca") as string;
+                    _runOnStartup = current != null;
+
+                    // Migração: quem ativou antes desta versão tem só o caminho do programa registrado.
+                    // Acrescentamos o argumento "--startup" (o aviso "fui aberto pelo Windows"), que faz o app
+                    // pular a splash e abrir mais rápido. Só mexemos se for o MESMO programa em execução,
+                    // para não "sequestrar" a entrada de outra cópia do app.
+                    if (current != null && Environment.ProcessPath is { } exe)
+                    {
+                        var legacy = $"\"{exe}\"";
+                        if (string.Equals(current.Trim(), legacy, StringComparison.OrdinalIgnoreCase))
+                            key.SetValue("Gameoteca", $"{legacy} {App.StartupArgument}");
+                    }
                 }
             }
             catch { }
@@ -130,7 +160,8 @@ namespace Gameoteca.ViewModels
                     if (enable)
                     {
                         string? path = Environment.ProcessPath;
-                        if (path != null) key.SetValue("Gameoteca", $"\"{path}\"");
+                        // "--startup" avisa o app de que foi o Windows que o abriu (ele então pula a splash).
+                        if (path != null) key.SetValue("Gameoteca", $"\"{path}\" {App.StartupArgument}");
                     }
                     else
                     {
@@ -162,18 +193,26 @@ namespace Gameoteca.ViewModels
                     Mappings.Add(m);
                 }
 
-                // ✅ OTIMIZAÇÃO: Limpa a RAM após carregar tudo
-                ReduceMemoryUsage();
+                // ✅ OTIMIZAÇÃO: Limpa a RAM após carregar tudo, mas SEM pressa (ver TrimMemoryLaterAsync).
+                _ = TrimMemoryLaterAsync();
 
-                // Se o arquivo estava danificado, o LibraryStorage já se recuperou (backup/vazio);
-                // aqui só avisamos o usuário, DEPOIS de carregar, para o aviso não travar a carga.
-                if (_storage.LoadWarning != null)
-                    _dialogs.ShowError(_storage.LoadWarning, "Biblioteca");
+                // Se o arquivo estava danificado, o LibraryStorage já se recuperou (backup/vazio).
+                // Só guardamos o aviso: quem decide quando mostrá-lo é o App, depois que a janela aparecer.
+                StartupWarning = _storage.LoadWarning;
             }
             catch (Exception ex)
             {
                 _dialogs.ShowError($"Erro ao carregar a biblioteca:\n{ex.Message}", "Erro");
             }
+        }
+
+        // Limpeza de memória ADIADA: a coleta de lixo forçada trava a interface por um instante, e fazê-la
+        // bem na abertura (quando o Windows ainda está ocupado ligando) só deixava tudo mais lento.
+        // Esperamos 8s e rodamos em segundo plano (Task.Run), já com a janela pronta e o usuário no controle.
+        private static async Task TrimMemoryLaterAsync()
+        {
+            await Task.Delay(8000);
+            await Task.Run(PerformanceProfile.TrimMemory);
         }
 
         // ✅ MÉTODO DE OTIMIZAÇÃO DE MEMÓRIA

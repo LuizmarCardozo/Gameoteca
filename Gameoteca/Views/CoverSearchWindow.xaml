@@ -152,6 +152,41 @@
                         </Button.Resources>
                     </Button>
                 </Grid>
+
+                <!-- Fonte extra (opcional): fica recolhida para não ocupar espaço de quem não vai usar -->
+                <Button x:Name="BtnToggleExtra" Content="⚙ Fonte extra: SteamGridDB (grátis, cobre quase todos os jogos) ▾"
+                        Click="ToggleExtra_Click" HorizontalAlignment="Left" Margin="0,10,0,0" Padding="0,4"
+                        Background="Transparent" Foreground="#C084FC" BorderThickness="0" Cursor="Hand" FontSize="12"/>
+
+                <StackPanel x:Name="PanelExtra" Visibility="Collapsed" Margin="0,6,0,0">
+                    <TextBlock TextWrapping="Wrap" Foreground="#D6C8FF" FontSize="12" Margin="0,0,0,8"
+                               Text="1) Crie uma conta grátis em steamgriddb.com   2) Abra Preferências &gt; API e copie a sua chave   3) Cole abaixo e clique em Salvar chave."/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <TextBox x:Name="TxtApiKey" Height="32" Padding="10,6"
+                                 Background="#0F0521" Foreground="White" BorderBrush="#4B2A86"
+                                 CaretBrush="#C084FC" FontSize="13"/>
+
+                        <Button x:Name="BtnSaveKey" Grid.Column="1" Content="Salvar chave" Click="SaveKey_Click"
+                                Margin="10,0,0,0" Padding="16,6"
+                                Background="#4B2A86" Foreground="White" BorderThickness="0" Cursor="Hand">
+                            <Button.Resources>
+                                <Style TargetType="Border">
+                                    <Setter Property="CornerRadius" Value="8"/>
+                                </Style>
+                            </Button.Resources>
+                        </Button>
+
+                        <Button Grid.Column="2" Content="Abrir página da chave" Click="GetKey_Click"
+                                Margin="10,0,0,0" Padding="12,6"
+                                Background="Transparent" Foreground="#C084FC" BorderThickness="0" Cursor="Hand"/>
+                    </Grid>
+                </StackPanel>
             </StackPanel>
 
             <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
