@@ -9,21 +9,23 @@ namespace Gameoteca.Services
     public class LaunchService
     {
         // 1. Lança Jogos de Emulador
-        public void Launch(Emulator emulator, GameItem game)
+        // Devolve o Process aberto (ou null se falhou) para a Gameoteca poder acompanhar o jogo
+        // (ver GameTracker). Quem só quer abrir o jogo e ignora o retorno continua funcionando igual.
+        public Process? Launch(Emulator emulator, GameItem game)
         {
             // Validações antes de tentar abrir
             if (!File.Exists(emulator.ExecutablePath))
             {
                 MessageBox.Show($"O executável do emulador não foi encontrado:\n{emulator.ExecutablePath}",
                                 "Erro de Arquivo", MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
+                return null;
             }
 
             if (!File.Exists(game.FilePath))
             {
                 MessageBox.Show($"O arquivo do jogo/ROM não foi encontrado:\n{game.FilePath}",
                                 "Erro de Arquivo", MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
+                return null;
             }
 
             try
@@ -50,23 +52,24 @@ namespace Gameoteca.Services
                     psi.WorkingDirectory = Path.GetDirectoryName(emulator.ExecutablePath);
                 }
 
-                Process.Start(psi);
+                return Process.Start(psi);
             }
             catch (Exception ex)
             {
                 MessageBox.Show($"Erro ao iniciar o emulador:\n{ex.Message}", "Erro Crítico", MessageBoxButton.OK, MessageBoxImage.Error);
+                return null;
             }
         }
 
         // 2. Lança Jogos de PC (Sem emulador)
         // Essa é a adição necessária para o botão funcionar com jogos nativos
-        public void LaunchGameOnly(GameItem game)
+        public Process? LaunchGameOnly(GameItem game)
         {
             if (!File.Exists(game.FilePath))
             {
                 MessageBox.Show($"O executável do jogo não foi encontrado:\n{game.FilePath}",
                                 "Erro de Arquivo", MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
+                return null;
             }
 
             try
@@ -80,11 +83,12 @@ namespace Gameoteca.Services
                     WorkingDirectory = workingDir
                 };
 
-                Process.Start(psi);
+                return Process.Start(psi);
             }
             catch (Exception ex)
             {
                 MessageBox.Show($"Erro ao iniciar o jogo:\n{ex.Message}", "Erro Crítico", MessageBoxButton.OK, MessageBoxImage.Error);
+                return null;
             }
         }
     }

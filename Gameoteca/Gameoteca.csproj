@@ -6,6 +6,8 @@
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<UseWPF>true</UseWPF>
+		<!-- Windows Forms SO para o icone da bandeja (NotifyIcon): o WPF nao tem um proprio. -->
+		<UseWindowsForms>true</UseWindowsForms>
 		<ApplicationIcon>Assets\APP.ico</ApplicationIcon>
 	</PropertyGroup>
 
@@ -28,6 +30,14 @@
 		<DebugType>none</DebugType>
 		<DebugSymbols>false</DebugSymbols>
 	</PropertyGroup>
+
+	<!-- Com UseWindowsForms o SDK importa System.Windows.Forms e System.Drawing em TODOS os arquivos, o que causa
+	     conflito de nomes com o WPF (Application, MessageBox, Clipboard, KeyEventArgs...). Removemos esses
+	     imports automaticos; o TrayService usa os nomes completos. -->
+	<ItemGroup>
+		<Using Remove="System.Windows.Forms" />
+		<Using Remove="System.Drawing" />
+	</ItemGroup>
 
 	<ItemGroup>
 		<Content Include="Assets\APP.ico" />

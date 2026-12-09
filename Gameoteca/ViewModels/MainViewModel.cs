@@ -484,18 +484,107 @@ namespace Gameoteca.ViewModels
             await PersistAsync();
         }
 
+        // ---------- Sessão de jogo (Modo econômico) ----------
+        // No Modo econômico, ao abrir um jogo a Gameoteca mostra "carregando", se esconde na bandeja quando o jogo
+        // abre e volta sozinha quando ele fecha. Isso libera CPU e memória para o jogo, o que importa muito em PC fraco.
+        [ObservableProperty] private bool _isLaunching;
+        [ObservableProperty] private string _launchingMessage = "";
+
+        /// <summary>O jogo abriu: a janela deve se esconder na bandeja. O texto é o título do jogo.</summary>
+        public event EventHandler<string>? GameSessionStarted;
+
+        /// <summary>O jogo fechou (inclusive por erro): a janela deve voltar.</summary>
+        public event EventHandler? GameSessionEnded;
+
+        // Existe enquanto há um jogo abrindo OU em execução sob o controle da Gameoteca.
+        // Serve também de trava para não abrir dois jogos ao mesmo tempo.
+        private CancellationTokenSource? _sessionCts;
+
+        [RelayCommand]
+        private void CancelLaunch() => EndSessionTracking();
+
+        /// <summary>
+        /// Para de acompanhar o jogo atual (sem fechá-lo). Usado quando o usuário cancela o "carregando" ou
+        /// reabre a Gameoteca manualmente pela bandeja: ele assumiu o controle, não há mais nada a restaurar sozinho.
+        /// </summary>
+        public void EndSessionTracking() => _sessionCts?.Cancel();
+
         [RelayCommand]
         private void PlaySelected(GameItem? item)
         {
             var target = item ?? SelectedGame;
             if (target == null) return;
-            if (IsShortcutLike(target)) { TryLaunchShortcut(target); return; }
+
+            // Já há um jogo abrindo/em execução acompanhado pela Gameoteca: ignora, para não abrir outro por cima.
+            if (_sessionCts != null) return;
+
+            var (process, steamUri) = StartGame(target);
+
+            // Fora do Modo econômico nada muda: abre o jogo e a Gameoteca continua visível, como sempre foi.
+            if (PerformanceProfile.IsEconomy)
+                _ = RunGameSessionAsync(target, process, steamUri);
+        }
+
+        private (Process? Process, string? SteamUri) StartGame(GameItem target)
+        {
+            if (IsShortcutLike(target)) return TryLaunchShortcut(target);
+
             if (target.EmulatorId != null)
             {
                 var emu = Emulators.FirstOrDefault(e => e.Id == target.EmulatorId);
-                if (emu != null) { _launcher.Launch(emu, target); return; }
+                if (emu != null) return (_launcher.Launch(emu, target), null);
             }
-            _launcher.LaunchGameOnly(target);
+            return (_launcher.LaunchGameOnly(target), null);
+        }
+
+        private async Task RunGameSessionAsync(GameItem game, Process? process, string? steamUri)
+        {
+            // A trava é criada ANTES de qualquer espera, para um segundo clique rápido não passar por ela.
+            var cts = new CancellationTokenSource();
+            _sessionCts = cts;
+            GameTracker? tracker = null;
+
+            try
+            {
+                // Montar o acompanhamento chama o Windows; fazemos em segundo plano para não prender a tela.
+                tracker = await Task.Run(() => GameTracker.Create(process, steamUri));
+
+                // Não dá para acompanhar este jogo com segurança (ex.: Epic/Battle.net): a Gameoteca fica
+                // visível como sempre, em vez de arriscar sumir e não saber quando voltar.
+                if (tracker == null) return;
+
+                LaunchingMessage = $"Abrindo {game.Title}...";
+                IsLaunching = true;
+
+                // Jogos da Steam podem demorar bem mais: a Steam às vezes precisa atualizar/iniciar antes.
+                var timeout = steamUri != null ? TimeSpan.FromSeconds(120) : TimeSpan.FromSeconds(45);
+                bool opened = await tracker.WaitForOpenAsync(timeout, cts.Token);
+                IsLaunching = false;
+
+                // Não abriu (erro ao iniciar ou demorou demais): a Gameoteca continua visível, sem esconder nada.
+                if (!opened) return;
+
+                GameSessionStarted?.Invoke(this, game.Title);
+
+                await tracker.WaitForExitAsync(cts.Token);
+                GameSessionEnded?.Invoke(this, EventArgs.Empty);
+            }
+            catch (OperationCanceledException)
+            {
+                // O usuário cancelou o "carregando" ou reabriu a Gameoteca manualmente: não há o que restaurar.
+            }
+            catch (Exception ex)
+            {
+                _dialogs.ShowError($"Não foi possível acompanhar o jogo:\n{ex.Message}", "Erro");
+                GameSessionEnded?.Invoke(this, EventArgs.Empty); // garante que a janela não fique escondida
+            }
+            finally
+            {
+                IsLaunching = false;
+                _sessionCts = null;
+                cts.Dispose();
+                tracker?.Dispose();
+            }
         }
 
         private static bool IsShortcutLike(GameItem g)
@@ -508,21 +597,33 @@ namespace Gameoteca.ViewModels
             return ext == ".url" || ext == ".lnk";
         }
 
-        private static void TryLaunchShortcut(GameItem g)
+        // Devolve também o que a Gameoteca consegue acompanhar:
+        //  - SteamUri: para links steam:// (acompanhados pelo registro da Steam);
+        //  - Process:  só para atalhos .lnk, que abrem um programa direto. Links de outros launchers (Epic etc.)
+        //    e arquivos .url não devolvem nada, porque o processo que o Windows abre ali NÃO é o jogo.
+        private static (Process? Process, string? SteamUri) TryLaunchShortcut(GameItem g)
         {
             try
             {
-                var target = (g.LaunchUri ?? "").Trim();
-                if (!string.IsNullOrWhiteSpace(target))
-                {
-                    Process.Start(new ProcessStartInfo { FileName = target, UseShellExecute = true });
-                    return;
-                }
+                var uri = (g.LaunchUri ?? "").Trim();
                 var fp = (g.FilePath ?? "").Trim();
-                if (string.IsNullOrWhiteSpace(fp)) return;
-                Process.Start(new ProcessStartInfo { FileName = fp, UseShellExecute = true });
+                var target = !string.IsNullOrWhiteSpace(uri) ? uri : fp;
+                if (string.IsNullOrWhiteSpace(target)) return (null, null);
+
+                var process = Process.Start(new ProcessStartInfo { FileName = target, UseShellExecute = true });
+
+                if (target.StartsWith("steam://", StringComparison.OrdinalIgnoreCase))
+                    return (null, target);
+
+                if (string.Equals(Path.GetExtension(target), ".lnk", StringComparison.OrdinalIgnoreCase))
+                    return (process, null);
+
+                return (null, null);
             }
-            catch { }
+            catch
+            {
+                return (null, null);
+            }
         }
 
         [RelayCommand]

@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using Gameoteca.Models;
 using Gameoteca.Services;
 using Gameoteca.ViewModels;
 
@@ -11,6 +12,65 @@ namespace Gameoteca
 {
     public partial class MainWindow : Window
     {
+        // ---------- Esconder na bandeja enquanto o jogo roda (Modo econômico) ----------
+        private TrayService? _tray;
+        private bool _hiddenToTray;
+
+        // O jogo abriu: a janela some e o ícone da bandeja é o jeito de trazê-la de volta.
+        private void Vm_GameSessionStarted(object? sender, string gameTitle)
+        {
+            _tray ??= new TrayService(
+                onOpen: () => RestoreFromTray(manual: true),
+                onExit: () =>
+                {
+                    _tray?.Dispose();
+                    Application.Current.Shutdown();
+                });
+
+            // Se o ícone não puder ser criado, NÃO escondemos a janela: sem ele o usuário não teria como
+            // reabrir o app enquanto o jogo roda (e a janela ficaria "perdida").
+            if (!_tray.Show($"Gameoteca - {gameTitle} em execução")) return;
+
+            _hiddenToTray = true;
+
+            // Controle parado: o jogo é quem usa o controle agora, e não faz sentido gastar CPU lendo-o em segundo plano.
+            App.JoystickService?.Stop();
+
+            Hide();
+
+            // Devolve ao Windows a memória que a Gameoteca ocupava, para o jogo usar (importante em PC de 2 GB).
+            _ = Task.Run(PerformanceProfile.TrimMemory);
+        }
+
+        // O jogo fechou (normalmente ou por erro): a Gameoteca volta sozinha.
+        private void Vm_GameSessionEnded(object? sender, EventArgs e) => RestoreFromTray(manual: false);
+
+        private void RestoreFromTray(bool manual)
+        {
+            // Reabriu manualmente (clique no ícone) com o jogo ainda rodando: o usuário assumiu o controle.
+            // Paramos de acompanhar o jogo, senão a janela "pularia" para frente quando ele fechasse mais tarde.
+            if (manual && DataContext is MainViewModel vm)
+                vm.EndSessionTracking();
+
+            if (!_hiddenToTray) return;
+            _hiddenToTray = false;
+
+            _tray?.Hide();
+            Show();
+
+            if (WindowState == WindowState.Minimized)
+                WindowState = _lastVisibleState;
+
+            // O Windows nem sempre deixa um programa "roubar" o foco de outro. Ligar e desligar o Topmost
+            // garante pelo menos que a janela apareça POR CIMA de tudo (inclusive do jogo que acabou de fechar).
+            Topmost = true;
+            Topmost = false;
+            Activate();
+
+            // Volta a ler o controle (foi parado ao esconder a janela).
+            App.JoystickService?.Start();
+        }
+
         // ---------- Estado da janela (tela cheia) ----------
         private bool _isFullScreen;
         private bool _wasMaximizedBeforeFullScreen;
@@ -36,6 +96,9 @@ namespace Gameoteca
                 if (WindowState != WindowState.Minimized) _lastVisibleState = WindowState;
             };
             Closing += (_, _) => SaveWindowSettings();
+
+            // Libera o ícone da bandeja ao fechar (senão ele pode ficar "fantasma" até o mouse passar por cima).
+            Closed += (_, _) => _tray?.Dispose();
         }
 
         // F11 alterna a tela cheia de qualquer lugar da janela.
@@ -176,11 +239,66 @@ namespace Gameoteca
             }
         }
 
+        // ---------- Duplo clique para jogar ----------
+        private DateTime _lastDoubleClickLaunch = DateTime.MinValue;
+
+        private void GamesList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+        {
+            // Só o botão ESQUERDO abre o jogo (o MouseDoubleClick também dispara para o direito/meio).
+            if (e.ChangedButton != MouseButton.Left) return;
+            if (DataContext is not MainViewModel vm) return;
+
+            // Descobre EM QUAL CARD foi o duplo clique, subindo na árvore a partir do elemento clicado.
+            // Isso garante que:
+            //  - duplo clique no espaço vazio da lista ou na barra de rolagem NÃO abre nada;
+            //  - abrimos o jogo que foi realmente clicado (e não "o que estiver selecionado").
+            var container = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
+            if (container?.DataContext is not GameItem game) return;
+
+            e.Handled = true;
+
+            // Proteção contra abrir o MESMO jogo duas vezes: quem clica rápido demais (dois duplos cliques
+            // seguidos) abriria duas instâncias do jogo/emulador. Ignoramos um novo duplo clique que
+            // chegue em menos de 2 segundos do anterior.
+            var now = DateTime.UtcNow;
+            if ((now - _lastDoubleClickLaunch).TotalSeconds < 2) return;
+            _lastDoubleClickLaunch = now;
+
+            // Reaproveita o MESMO comando do Enter e do botão A do controle: um único caminho de
+            // lançamento (atalhos Steam/Epic, emuladores, .exe...), sem lógica duplicada.
+            if (vm.PlaySelectedCommand.CanExecute(game))
+                vm.PlaySelectedCommand.Execute(game);
+        }
+
+        // Sobe na árvore até achar um elemento do tipo T (ou null). Elementos "visuais" sobem pela árvore
+        // visual; textos soltos (ex.: Run dentro de um TextBlock) não são visuais e fariam o
+        // VisualTreeHelper lançar exceção, então esses sobem pela árvore LÓGICA.
+        private static T? FindAncestor<T>(DependencyObject? element) where T : DependencyObject
+        {
+            while (element != null)
+            {
+                if (element is T match) return match;
+
+                element = element is Visual || element is System.Windows.Media.Media3D.Visual3D
+                    ? VisualTreeHelper.GetParent(element)
+                    : LogicalTreeHelper.GetParent(element);
+            }
+            return null;
+        }
+
         private void MainWindow_Loaded(object sender, RoutedEventArgs e)
         {
             if (DataContext is MainViewModel vm)
             {
+                // "-=" antes de "+=": garante UMA única assinatura mesmo que o Loaded dispare de novo
+                // (a janela agora é escondida e reexibida), senão cada evento rodaria duas vezes.
+                vm.OpenContextMenuRequested -= Vm_OpenContextMenuRequested;
+                vm.GameSessionStarted -= Vm_GameSessionStarted;
+                vm.GameSessionEnded -= Vm_GameSessionEnded;
+
                 vm.OpenContextMenuRequested += Vm_OpenContextMenuRequested;
+                vm.GameSessionStarted += Vm_GameSessionStarted;
+                vm.GameSessionEnded += Vm_GameSessionEnded;
             }
 
             // Foca a aba principal logo ao abrir para não precisar de mouse!

@@ -15,6 +15,11 @@
         KeyboardNavigation.DirectionalNavigation="Continue"
         WindowStartupLocation="CenterScreen">
 
+    <Window.InputBindings>
+        <!-- Esc cancela o "Abrindo jogo..." (o botão B do controle também vira Esc). Sem efeito fora disso. -->
+        <KeyBinding Key="Escape" Command="{Binding CancelLaunchCommand}"/>
+    </Window.InputBindings>
+
     <Window.Resources>
         <local:BindingProxy x:Key="Proxy" Data="{Binding}" />
 
@@ -388,7 +393,7 @@
                     <CheckBox Content="Modo econômico"
                               Style="{StaticResource DarkCheckBox}"
                               IsChecked="{Binding EconomyMode, Mode=TwoWay}"
-                              ToolTip="Desliga sombras e reduz o uso de CPU e memória. Já vem ligado sozinho em PCs mais fracos."
+                              ToolTip="Desliga sombras e reduz o uso de CPU e memória. Ao abrir um jogo, mostra um carregando e esconde a Gameoteca na bandeja até o jogo fechar. Já vem ligado sozinho em PCs mais fracos."
                               Focusable="False"/>
                     <Button x:Name="BtnFullScreen" Content="⛶" FontSize="16"
                             Padding="12,6" Margin="0,0,10,0"
@@ -435,6 +440,7 @@
                         </Border>
 
                         <ListBox x:Name="GamesList"
+                                 MouseDoubleClick="GamesList_MouseDoubleClick"
                                  Grid.Row="1"
                                  ItemsSource="{Binding Games}"
                                  SelectedItem="{Binding SelectedGame}"
@@ -725,6 +731,62 @@
                     </Grid>
                 </TabItem>
             </TabControl>
+        </Border>
+
+        <!-- ABRINDO JOGO (Modo econômico): cobre a janela enquanto o jogo abre.
+             Só aparece quando IsLaunching = true. Fica por último no Grid para ficar POR CIMA de tudo. -->
+        <Border Grid.RowSpan="2" Panel.ZIndex="100" Background="#F2090016">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsLaunching}" Value="True">
+                            <Setter Property="Visibility" Value="Visible"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                <!-- Círculo girando. O traço tracejado (8 de traço + 24 de vazio) forma UM arco de 1/4 de volta.
+                     A rotação só roda ENQUANTO o "carregando" está visível (Enter/Exit da DataTrigger),
+                     e a 30 quadros por segundo: o suficiente para parecer fluido e barato em PC fraco. -->
+                <Ellipse Width="64" Height="64" Stroke="#A855F7" StrokeThickness="5"
+                         StrokeDashArray="8 24" StrokeDashCap="Round"
+                         RenderTransformOrigin="0.5,0.5" HorizontalAlignment="Center">
+                    <Ellipse.RenderTransform>
+                        <RotateTransform Angle="0"/>
+                    </Ellipse.RenderTransform>
+                    <Ellipse.Style>
+                        <Style TargetType="Ellipse">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsLaunching}" Value="True">
+                                    <DataTrigger.EnterActions>
+                                        <BeginStoryboard x:Name="SpinnerStoryboard">
+                                            <Storyboard Timeline.DesiredFrameRate="30">
+                                                <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                                                                 From="0" To="360" Duration="0:0:1.1" RepeatBehavior="Forever"/>
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </DataTrigger.EnterActions>
+                                    <DataTrigger.ExitActions>
+                                        <StopStoryboard BeginStoryboardName="SpinnerStoryboard"/>
+                                    </DataTrigger.ExitActions>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Ellipse.Style>
+                </Ellipse>
+
+                <TextBlock Text="{Binding LaunchingMessage}" Foreground="White" FontSize="20" FontWeight="SemiBold"
+                           Margin="0,22,0,0" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="560"/>
+                <TextBlock Text="A Gameoteca vai ficar na bandeja do Windows enquanto você joga e volta quando o jogo fechar."
+                           Foreground="#D6C8FF" FontSize="12" Margin="0,8,0,0"
+                           HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="460"/>
+
+                <Button Content="Cancelar (Esc)" Command="{Binding CancelLaunchCommand}"
+                        Margin="0,26,0,0" Padding="22,8" HorizontalAlignment="Center"/>
+            </StackPanel>
         </Border>
     </Grid>
 </Window>
